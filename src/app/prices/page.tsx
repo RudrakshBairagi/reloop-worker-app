@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { getAllCategoryPrices, CategoryPrice } from '@/lib/scrap-prices';
 import { MaterialType } from '@/types';
+import { formatRupeeValue } from '@/lib/eco-coins';
 
 const CATEGORY_STYLES: Record<MaterialType, { bg: string; border: string }> = {
     plastic: { bg: 'bg-green-500/20', border: 'border-green-500' },
@@ -44,7 +45,7 @@ export default function PricesPage() {
                     </div>
                     <p className="text-sm text-gray-300">
                         Eco coins are calculated from current scrap market prices.
-                        Higher value recyclables earn more coins per kg!
+                        <span className="font-bold text-primary"> 5 coins = ₹1</span>
                     </p>
                 </div>
 
@@ -103,7 +104,7 @@ function CategoryCard({ price }: { price: CategoryPrice }) {
                 <div className="bg-black/30 rounded-xl py-2 px-3">
                     <span className="text-3xl font-black text-primary">{price.coinsPerKg}</span>
                     <span className="text-primary ml-1">🪙</span>
-                    <p className="text-xs text-gray-400">per kg</p>
+                    <p className="text-xs text-gray-400">per kg ({formatRupeeValue(price.coinsPerKg)}/kg)</p>
                 </div>
             </div>
         </div>

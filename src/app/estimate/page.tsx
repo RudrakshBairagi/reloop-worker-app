@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useWorkerStore } from '@/lib/store';
 import { MaterialType, MATERIAL_LABELS } from '@/types';
 import { calculateBagCoins, getCoinsForCategory } from '@/lib/scrap-prices';
+import { formatRupeeValue } from '@/lib/eco-coins';
 
 interface MaterialEntry {
     material: MaterialType;
@@ -119,7 +120,7 @@ export default function EstimatePage() {
                                     <p className="font-bold">{MATERIAL_LABELS[entry.material].label}</p>
                                     <p className="text-xs text-gray-500">{entry.weight.toFixed(1)} kg</p>
                                 </div>
-                                <p className="text-[var(--primary)] font-bold text-sm">+{Math.round(entry.weight * getCoinsForCategory(entry.material))}</p>
+                                <p className="text-[var(--primary)] font-bold text-sm">+{Math.round(entry.weight * getCoinsForCategory(entry.material))} ({formatRupeeValue(Math.round(entry.weight * getCoinsForCategory(entry.material)))})</p>
                                 <button
                                     onClick={() => handleRemoveEntry(entry.material)}
                                     className="p-1 text-gray-500"
@@ -202,7 +203,7 @@ export default function EstimatePage() {
                             <div>
                                 <p className="text-sm text-gray-500">{entries.length} items • {totalWeight.toFixed(1)} kg</p>
                             </div>
-                            <p className="text-2xl font-black text-[var(--primary)]">+{totalCoins}</p>
+                            <p className="text-2xl font-black text-[var(--primary)]">+{totalCoins} ({formatRupeeValue(totalCoins)})</p>
                         </div>
                         <button onClick={handleAddToCart} className="btn-primary w-full">
                             <span className="material-symbols-outlined">add_shopping_cart</span>

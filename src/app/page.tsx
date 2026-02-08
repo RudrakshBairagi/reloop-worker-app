@@ -62,7 +62,9 @@ export default function ScanPage() {
             }).catch(err => console.error('Error stopping:', err));
 
             setScanning(false);
-            await handleQRCodeScanned(decodedText.toUpperCase());
+            // Don't uppercase JSON QR codes (trade pickups)
+            const qrValue = decodedText.startsWith('{') ? decodedText : decodedText.toUpperCase();
+            await handleQRCodeScanned(qrValue);
           },
           () => {
             // Scanning error (happens every frame without QR)
@@ -95,6 +97,40 @@ export default function ScanPage() {
     setCameraError('');
 
     try {
+      // Check if this is a trade pickup QR (JSON format)
+      if (qrCode.startsWith('{') && qrCode.includes('"type"')) {
+        try {
+          const qrData = JSON.parse(qrCode);
+
+          if (qrData.type === 'pickup') {
+            // This is a marketplace trade pickup QR
+            const result = await WorkerDBService.processTradePickup(
+              qrData.tradeId,
+              qrData.listingId,
+              qrData.buyerId,
+              qrData.sellerId,
+              qrData.amount,
+              session?.workerId || 'worker'
+            );
+
+            if (!result.success) {
+              setCameraError(result.error || 'Failed to process trade');
+              setLookingUp(false);
+              return;
+            }
+
+            // Show success for trade pickup
+            alert(`✅ Trade Complete!\n\n${qrData.amount} coins transferred from ${result.buyerName} to ${result.sellerName}.\n\nItem: ${qrData.listingTitle}`);
+            setLookingUp(false);
+            return;
+          }
+        } catch (parseError) {
+          // Not valid JSON, treat as SmartBag QR
+          console.log('Not a trade QR, trying as SmartBag...');
+        }
+      }
+
+      // Standard SmartBag QR code handling
       const bag = await WorkerDBService.getSmartBagByQRCode(qrCode);
 
       if (!bag) {
@@ -118,7 +154,7 @@ export default function ScanPage() {
       setScannedBag(bag);
     } catch (error) {
       console.error('Error looking up bag:', error);
-      setCameraError('Failed to look up bag. Please try again.');
+      setCameraError('Failed to look up. Please try again.');
     } finally {
       setLookingUp(false);
     }

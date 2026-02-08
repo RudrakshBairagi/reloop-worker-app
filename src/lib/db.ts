@@ -188,7 +188,7 @@ export const WorkerDBService = {
     },
 
     // Get user info by ID (for display)
-    async getUserInfo(userId: string): Promise<{ name: string; avatar: string } | null> {
+    async getUserInfo(userId: string): Promise<{ name: string; avatar: string; coins?: number } | null> {
         try {
             const userRef = doc(db, 'users', userId);
             const userSnap = await getDoc(userRef);
@@ -199,10 +199,214 @@ export const WorkerDBService = {
             return {
                 name: data.name || 'Unknown',
                 avatar: data.avatar || '',
+                coins: data.coins || 0,
             };
         } catch (error) {
             console.error('Error getting user info:', error);
             return null;
+        }
+    },
+
+    // Process a trade pickup QR code - transfer coins from buyer to seller
+    async processTradePickup(
+        tradeId: string,
+        listingId: string,
+        buyerId: string,
+        sellerId: string,
+        amount: number,
+        workerId: string
+    ): Promise<{ success: boolean; error?: string; buyerName?: string; sellerName?: string }> {
+        console.log('🔄 processTradePickup called with:', { tradeId, listingId, buyerId, sellerId, amount, workerId });
+
+        try {
+            // 0. CHECK FOR DUPLICATE SCAN - Prevent same QR from being used twice
+            console.log('🔍 Checking if trade already processed:', tradeId);
+            const existingTradeQuery = query(
+                collection(db, 'transactions'),
+                where('tradeId', '==', tradeId)
+            );
+            const existingTrades = await getDocs(existingTradeQuery);
+
+            if (!existingTrades.empty) {
+                console.log('⚠️ Trade already processed:', tradeId);
+                return { success: false, error: 'This QR has already been scanned. Trade was already completed.' };
+            }
+
+            // 1. Verify buyer has enough coins
+            console.log('📍 Looking up buyer:', buyerId);
+            const buyerRef = doc(db, 'users', buyerId);
+            const buyerSnap = await getDoc(buyerRef);
+
+            if (!buyerSnap.exists()) {
+                console.error('❌ Buyer not found:', buyerId);
+                return { success: false, error: `Buyer not found (ID: ${buyerId.substring(0, 8)}...)` };
+            }
+
+            const buyerData = buyerSnap.data();
+            const buyerCoins = buyerData.coins || 0;
+            console.log('✅ Buyer found:', buyerData.name, 'coins:', buyerCoins);
+
+            if (buyerCoins < amount) {
+                return { success: false, error: `Buyer has only ${buyerCoins} coins, needs ${amount}` };
+            }
+
+            // 2. Get seller data
+            console.log('📍 Looking up seller:', sellerId);
+            const sellerRef = doc(db, 'users', sellerId);
+            const sellerSnap = await getDoc(sellerRef);
+
+            if (!sellerSnap.exists()) {
+                console.error('❌ Seller not found:', sellerId);
+                return { success: false, error: `Seller not found (ID: ${sellerId.substring(0, 8)}...)` };
+            }
+
+            const sellerData = sellerSnap.data();
+            const sellerCoins = sellerData.coins || 0;
+            console.log('✅ Seller found:', sellerData.name, 'coins:', sellerCoins);
+
+            // 3. Transfer coins: deduct from buyer, add to seller
+            console.log('💰 Transferring', amount, 'coins...');
+            await updateDoc(buyerRef, {
+                coins: buyerCoins - amount,
+            });
+
+            await updateDoc(sellerRef, {
+                coins: sellerCoins + amount,
+            });
+            console.log('✅ Coins transferred');
+
+            // 4. Mark listing as SOLD (removes from marketplace)
+            try {
+                console.log('📍 Marking listing as sold:', listingId);
+                const listingRef = doc(db, 'listings', listingId);
+                await updateDoc(listingRef, {
+                    status: 'sold',
+                    soldAt: serverTimestamp(),
+                    soldTo: buyerId,
+                    completedAt: serverTimestamp(),
+                });
+                console.log('✅ Listing marked as sold');
+            } catch (listingError) {
+                console.warn('⚠️ Could not update listing (may not exist):', listingError);
+            }
+
+            // 5. Find the conversation and send pickup confirmation message
+            try {
+                console.log('💬 Finding conversation to send pickup confirmation...');
+                const convsRef = collection(db, 'conversations');
+                const q = query(convsRef, where('listingId', '==', listingId));
+                const convSnap = await getDocs(q);
+
+                if (!convSnap.empty) {
+                    const convDoc = convSnap.docs[0];
+                    const convId = convDoc.id;
+                    const pickupTime = new Date().toLocaleString('en-IN', {
+                        timeZone: 'Asia/Kolkata',
+                        dateStyle: 'medium',
+                        timeStyle: 'short'
+                    });
+
+                    // Add pickup confirmation message to chat
+                    await addDoc(collection(db, 'conversations', convId, 'messages'), {
+                        senderId: 'system',
+                        type: 'system',
+                        text: `📦 Item picked up at ${pickupTime}! ${amount} coins transferred from buyer to seller. Trade complete! 🎉`,
+                        timestamp: serverTimestamp(),
+                        read: false,
+                    });
+
+                    // Update conversation status
+                    await updateDoc(doc(db, 'conversations', convId), {
+                        dealStatus: 'completed',
+                        lastMessage: '📦 Item picked up! Trade complete.',
+                        lastMessageAt: serverTimestamp(),
+                    });
+                    console.log('✅ Chat confirmation sent');
+                }
+            } catch (chatError) {
+                console.warn('⚠️ Could not send chat confirmation:', chatError);
+            }
+
+            // 5. Log the transaction
+            console.log('📝 Logging transaction...');
+            await addDoc(collection(db, 'transactions'), {
+                type: 'trade',
+                tradeId,
+                listingId,
+                buyerId,
+                sellerId,
+                amount,
+                processedBy: workerId,
+                processedAt: serverTimestamp(),
+            });
+
+            // 6. Create notifications for both parties
+            console.log('🔔 Creating notifications...');
+            await addDoc(collection(db, 'notifications'), {
+                userId: buyerId,
+                type: 'trade_complete',
+                title: '✅ Trade Complete!',
+                message: `You picked up your item! ${amount} coins transferred.`,
+                read: false,
+                createdAt: serverTimestamp(),
+            });
+
+            await addDoc(collection(db, 'notifications'), {
+                userId: sellerId,
+                type: 'coin',
+                title: `💰 ${amount} Coins Received!`,
+                message: 'Your buyer picked up the item. Coins have been transferred to your wallet.',
+                read: false,
+                createdAt: serverTimestamp(),
+            });
+
+            console.log('✅ Trade complete!');
+            return {
+                success: true,
+                buyerName: buyerData.name || 'Buyer',
+                sellerName: sellerData.name || 'Seller',
+            };
+        } catch (error: any) {
+            console.error('❌ Error processing trade pickup:', error);
+            return { success: false, error: error.message || 'Failed to process trade' };
+        }
+    },
+
+    // Check if a trade QR is valid and get details
+    async getTradeDetails(tradeId: string, listingId: string): Promise<{
+        valid: boolean;
+        error?: string;
+        listing?: { title: string; image?: string };
+        buyer?: { name: string; avatar: string };
+        seller?: { name: string; avatar: string };
+        amount?: number;
+    }> {
+        try {
+            // Get listing
+            const listingRef = doc(db, 'listings', listingId);
+            const listingSnap = await getDoc(listingRef);
+
+            if (!listingSnap.exists()) {
+                return { valid: false, error: 'Listing not found' };
+            }
+
+            const listingData = listingSnap.data();
+
+            if (listingData.status === 'completed') {
+                return { valid: false, error: 'This trade has already been completed' };
+            }
+
+            return {
+                valid: true,
+                listing: {
+                    title: listingData.title,
+                    image: listingData.images?.[0],
+                },
+                amount: listingData.price,
+            };
+        } catch (error) {
+            console.error('Error getting trade details:', error);
+            return { valid: false, error: 'Failed to verify trade' };
         }
     }
 };

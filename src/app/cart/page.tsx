@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useWorkerStore } from '@/lib/store';
 import { MATERIAL_LABELS } from '@/types';
 import Link from 'next/link';
+import { formatRupeeValue } from '@/lib/eco-coins';
 
 export default function CartPage() {
     const router = useRouter();
@@ -50,7 +51,7 @@ export default function CartPage() {
                     <span className="material-symbols-outlined text-5xl text-black">check</span>
                 </div>
                 <h2 className="text-2xl font-bold">All Processed!</h2>
-                <p className="text-4xl font-black text-[var(--primary)]">+{processedCoins} coins</p>
+                <p className="text-4xl font-black text-[var(--primary)]">+{processedCoins} ({formatRupeeValue(processedCoins)})</p>
                 <p className="text-gray-500">transferred to {processedCount} students</p>
             </div>
         );
@@ -97,7 +98,7 @@ export default function CartPage() {
                                         {item.weight.toFixed(1)}kg • {item.materials.length} types • {item.qrCode.slice(0, 12)}...
                                     </p>
                                 </div>
-                                <p className="text-[var(--primary)] font-bold">+{item.coins}</p>
+                                <p className="text-[var(--primary)] font-bold">+{item.coins} ({formatRupeeValue(item.coins)})</p>
                                 <button
                                     onClick={() => removeFromCart(item.id)}
                                     className="p-2 text-gray-500 hover:text-red-400"
@@ -117,7 +118,7 @@ export default function CartPage() {
                     <div className="flex justify-between items-center">
                         <div>
                             <p className="text-sm text-gray-500">{cart.length} bags • {totalWeight.toFixed(1)} kg</p>
-                            <p className="text-2xl font-black text-[var(--primary)]">+{totalCoins} coins</p>
+                            <p className="text-2xl font-black text-[var(--primary)]">+{totalCoins} ({formatRupeeValue(totalCoins)})</p>
                         </div>
                     </div>
 
